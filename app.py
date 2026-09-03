@@ -135,8 +135,7 @@ def generate_lesson_plan(content, level, time_limit, language):
     {content[:4500]}
     """
     try:
-        # Changed to 1.5-flash to bypass the experimental 20-request limit
-        model = genai.GenerativeModel('gemini-1.5-flash')
+        model = genai.GenerativeModel('gemini-3.6-flash')
         response = model.generate_content(prompt)
         return response.text
     except Exception as e:
@@ -157,8 +156,7 @@ def evaluate_student_response(question, student_answer, context_text, language):
     4. An encouraging closing remark.
     """
     try:
-        # Changed to 1.5-flash to bypass the experimental 20-request limit
-        model = genai.GenerativeModel('gemini-1.5-flash')
+        model = genai.GenerativeModel('gemini-3.6-flash')
         response = model.generate_content(prompt)
         return response.text
     except Exception as e:
@@ -178,7 +176,6 @@ def generate_teacher_audio(text, language="English", output_file="lesson.mp3"):
     with open("temp_script.txt", "w", encoding="utf-8") as f:
         f.write(clean_text)
         
-    # Cloud Fix: Uses sys.executable to ensure Linux finds the edge-tts module
     command = f'{sys.executable} -m edge_tts --voice "{voice}" --file "temp_script.txt" --write-media "{output_file}"'
     subprocess.run(command, shell=True)
     return output_file
@@ -243,7 +240,7 @@ with st.sidebar:
             script = generate_lesson_plan(document_text, level, time_limit, language)
             st.session_state.lesson_script = script
             st.session_state.current_question = extract_checkpoint_question(script)
-            st.session_state.comprehension_score = 65  # Baseline comprehension entry
+            st.session_state.comprehension_score = 65  
             st.session_state.lesson_active = True
 
 # --- Landing Dashboard (Pre-Session) ---
@@ -298,7 +295,6 @@ if not st.session_state.lesson_active:
 
 # --- Active Classroom Dashboard ---
 else:
-    # 4-Pillar Metric Bar
     m1, m2, m3, m4 = st.columns(4)
     with m1:
         st.markdown(f'<div class="kpi-card"><div class="kpi-title">Focus Subject</div><div class="kpi-val">{st.session_state.current_topic[:18]}...</div></div>', unsafe_allow_html=True)
@@ -311,7 +307,6 @@ else:
 
     st.write("")
 
-    # Main Studio Interface
     video_col, interactive_col = st.columns([1.8, 1.2], gap="large")
 
     with video_col:
@@ -337,7 +332,6 @@ else:
                     with st.spinner("Rendering synthesized voice track..."):
                         audio_file = generate_teacher_audio(st.session_state.lesson_script, language)
                         
-                        # Cloud Fix: Indented to only show success if audio exists
                         if os.path.exists(audio_file):
                             with open(audio_file, 'rb') as f:
                                 st.audio(f.read(), format="audio/mp3", autoplay=True)
