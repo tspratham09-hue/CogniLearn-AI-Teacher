@@ -1,6 +1,7 @@
 import streamlit as st
 import os
 import subprocess
+import sys
 from pypdf import PdfReader
 import google.generativeai as genai
 
@@ -134,7 +135,8 @@ def generate_lesson_plan(content, level, time_limit, language):
     {content[:4500]}
     """
     try:
-        model = genai.GenerativeModel('gemini-3.6-flash')
+        # Changed to 1.5-flash to bypass the experimental 20-request limit
+        model = genai.GenerativeModel('gemini-1.5-flash')
         response = model.generate_content(prompt)
         return response.text
     except Exception as e:
@@ -155,7 +157,8 @@ def evaluate_student_response(question, student_answer, context_text, language):
     4. An encouraging closing remark.
     """
     try:
-        model = genai.GenerativeModel('gemini-3.6-flash')
+        # Changed to 1.5-flash to bypass the experimental 20-request limit
+        model = genai.GenerativeModel('gemini-1.5-flash')
         response = model.generate_content(prompt)
         return response.text
     except Exception as e:
@@ -175,7 +178,8 @@ def generate_teacher_audio(text, language="English", output_file="lesson.mp3"):
     with open("temp_script.txt", "w", encoding="utf-8") as f:
         f.write(clean_text)
         
-    command = f'edge-tts --voice "{voice}" --file "temp_script.txt" --write-media "{output_file}"'
+    # Cloud Fix: Uses sys.executable to ensure Linux finds the edge-tts module
+    command = f'{sys.executable} -m edge_tts --voice "{voice}" --file "temp_script.txt" --write-media "{output_file}"'
     subprocess.run(command, shell=True)
     return output_file
 
@@ -234,16 +238,13 @@ with st.sidebar:
             start_session = True
 
     if start_session:
-        if GEMINI_KEY == "PASTE_YOUR_KEY_HERE" or not GEMINI_KEY:
-            st.sidebar.error("⚠️ Enter your Gemini API key on Line 12 of app.py.")
-        else:
-            with st.spinner("Compiling pedagogical lecture & voice delivery..."):
-                st.session_state.document_text = document_text
-                script = generate_lesson_plan(document_text, level, time_limit, language)
-                st.session_state.lesson_script = script
-                st.session_state.current_question = extract_checkpoint_question(script)
-                st.session_state.comprehension_score = 65  # Baseline comprehension entry
-                st.session_state.lesson_active = True
+        with st.spinner("Compiling pedagogical lecture & voice delivery..."):
+            st.session_state.document_text = document_text
+            script = generate_lesson_plan(document_text, level, time_limit, language)
+            st.session_state.lesson_script = script
+            st.session_state.current_question = extract_checkpoint_question(script)
+            st.session_state.comprehension_score = 65  # Baseline comprehension entry
+            st.session_state.lesson_active = True
 
 # --- Landing Dashboard (Pre-Session) ---
 if not st.session_state.lesson_active:
@@ -285,18 +286,15 @@ if not st.session_state.lesson_active:
     st.write("")
     st.markdown("#### ⚡ Demonstration Sandbox")
     if st.button("▶️ Launch Interactive Demo: Artificial Intelligence Fundamentals", use_container_width=True):
-        if GEMINI_KEY == "PASTE_YOUR_KEY_HERE" or not GEMINI_KEY:
-            st.error("⚠️ Enter your Gemini API key on Line 12 of app.py.")
-        else:
-            with st.spinner("Synthesizing demo environment..."):
-                st.session_state.current_topic = "Artificial Intelligence"
-                st.session_state.document_text = "Artificial Intelligence (AI) represents the computational framework capable of pattern synthesis, reasoning, abstraction, and goal-directed adaptation."
-                script = generate_lesson_plan(st.session_state.document_text, level, time_limit, language)
-                st.session_state.lesson_script = script
-                st.session_state.current_question = extract_checkpoint_question(script)
-                st.session_state.comprehension_score = 65
-                st.session_state.lesson_active = True
-                st.rerun()
+        with st.spinner("Synthesizing demo environment..."):
+            st.session_state.current_topic = "Artificial Intelligence"
+            st.session_state.document_text = "Artificial Intelligence (AI) represents the computational framework capable of pattern synthesis, reasoning, abstraction, and goal-directed adaptation."
+            script = generate_lesson_plan(st.session_state.document_text, level, time_limit, language)
+            st.session_state.lesson_script = script
+            st.session_state.current_question = extract_checkpoint_question(script)
+            st.session_state.comprehension_score = 65
+            st.session_state.lesson_active = True
+            st.rerun()
 
 # --- Active Classroom Dashboard ---
 else:
@@ -338,15 +336,22 @@ else:
                 else:
                     with st.spinner("Rendering synthesized voice track..."):
                         audio_file = generate_teacher_audio(st.session_state.lesson_script, language)
+                        
+                        # Cloud Fix: Indented to only show success if audio exists
                         if os.path.exists(audio_file):
                             with open(audio_file, 'rb') as f:
                                 st.audio(f.read(), format="audio/mp3", autoplay=True)
-                    st.success("Lecture broadcast is ready. Click play to listen.")
-                    st.caption("Synchronized Pedagogical Audio Delivery active.")
+                            st.success("Lecture broadcast is ready. Click play to listen.")
+                            st.caption("Synchronized Pedagogical Audio Delivery active.")
+                        else:
+                            st.error("🚨 Cloud Audio Engine failed to generate the MP3. Please check requirements.txt.")
                     
         with tab_notes:
             st.markdown("#### Structured Whiteboard Notes")
-            st.markdown(st.session_state.lesson_script)
+            if st.session_state.lesson_script.startswith("Error:"):
+                st.error(st.session_state.lesson_script)
+            else:
+                st.markdown(st.session_state.lesson_script)
 
         with tab_analytics:
             st.markdown("#### Student Competency Metrics")
@@ -383,20 +388,23 @@ else:
                     language
                 )
                 
-                # Update comprehension score on active participation
-                st.session_state.comprehension_score = min(100, st.session_state.comprehension_score + 20)
+                if feedback.startswith("Error:"):
+                    st.error(feedback)
+                else:
+                    st.session_state.comprehension_score = min(100, st.session_state.comprehension_score + 20)
+                    st.markdown(
+                        f"""
+                        <div style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 12px; padding: 16px; margin-top: 15px;">
+                            <span style="color: #10B981; font-weight: 700; font-size: 0.85rem;">TEACHER ADAPTATION & EVALUATION</span>
+                            <p style="margin-top: 8px; color: #E5E7EB; line-height: 1.5;">{feedback}</p>
+                        </div>
+                        """, 
+                        unsafe_allow_html=True
+                    )
 
-                st.markdown(
-                    f"""
-                    <div style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 12px; padding: 16px; margin-top: 15px;">
-                        <span style="color: #10B981; font-weight: 700; font-size: 0.85rem;">TEACHER ADAPTATION & EVALUATION</span>
-                        <p style="margin-top: 8px; color: #E5E7EB; line-height: 1.5;">{feedback}</p>
-                    </div>
-                    """, 
-                    unsafe_allow_html=True
-                )
-
-                feedback_audio = generate_teacher_audio(feedback, language, "feedback.mp3")
-                if os.path.exists(feedback_audio):
-                    with open(feedback_audio, 'rb') as f:
-                        st.audio(f.read(), format="audio/mp3", autoplay=True)
+                    feedback_audio = generate_teacher_audio(feedback, language, "feedback.mp3")
+                    if os.path.exists(feedback_audio):
+                        with open(feedback_audio, 'rb') as f:
+                            st.audio(f.read(), format="audio/mp3", autoplay=True)
+                    else:
+                        st.error("🚨 Cloud Audio Engine failed to generate the MP3. Please check requirements.txt.")
